@@ -17,7 +17,9 @@ MAX_AGE = 24 * 60 * 60
 EXECUTION_MAX_AGE = 30 * 24 * 60 * 60
 # signal-cli caches downloaded media here; data/ holds the account keys and
 # must never be touched.
-MEDIA_DIRS = ["attachments", "stickers"]
+# avatars = cached profile pictures of contacts (~80 MB for one floor group); signal-cli
+# re-downloads them when needed, so they're just a cache of personal data.
+MEDIA_DIRS = ["attachments", "stickers", "avatars"]
 
 
 def cleanup_loop():
