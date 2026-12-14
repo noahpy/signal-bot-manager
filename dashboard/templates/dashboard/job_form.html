@@ -26,6 +26,13 @@
             {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
             {% for error in field.errors %}<small class="error">{{ error }}</small>{% endfor %}
         </label>
+        {% if field.name == "message_template" or field.name == "react_emoji" %}
+        <div class="emoji-picker" data-target="{{ field.id_for_label }}" data-replace="{% if field.name == 'react_emoji' %}1{% endif %}">
+            {% for e in emoji_choices %}<button type="button" title="Insert {{ e }}">{{ e }}</button>{% endfor %}
+            <button type="button" class="emoji-browse" title="Browse all emojis">More…</button>
+            {% if field.name == "message_template" %}<small>Click to insert, type any emoji directly, or use shortcodes like <code>:thumbs_up:</code>, <code>:tada:</code>, <code>:heart:</code> (converted when sent).</small>{% endif %}
+        </div>
+        {% endif %}
         {% endif %}
         {% endfor %}
     </fieldset>
@@ -66,12 +73,51 @@
         {% endfor %}
     </fieldset>
 
+    <dialog id="emoji-dialog">
+        <article>
+            <header>
+                <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close()"></button>
+                <strong>Emojis</strong>
+            </header>
+            <input type="search" id="emoji-search" placeholder="Search, e.g. party, heart, broom…" autocomplete="off">
+            <nav class="emoji-tabs" id="emoji-tabs"></nav>
+            <div class="emoji-grid" id="emoji-grid"><small>Loading…</small></div>
+            <footer><small id="emoji-hint">Click an emoji to insert it.</small></footer>
+        </article>
+    </dialog>
+
     <button type="submit">Save</button>
     <a href="{% url 'dashboard:index' %}" role="button" class="outline secondary">Cancel</a>
 </form>
 
 <style>
     .chat-picker { margin-bottom: 1rem; }
+    .emoji-picker { margin: -0.6rem 0 1rem; display: flex; flex-wrap: wrap; gap: 0.2rem; align-items: center; }
+    .emoji-picker button {
+        width: auto; margin: 0; padding: 0.1rem 0.35rem; font-size: 1.15rem; line-height: 1.3;
+        background: none; border: 1px solid var(--pico-muted-border-color); border-radius: 4px;
+    }
+    .emoji-picker button:hover { background: var(--pico-muted-border-color); }
+    .emoji-picker small { flex-basis: 100%; }
+    .emoji-picker button.emoji-browse { font-size: 0.85rem; padding: 0.25rem 0.5rem; }
+    #emoji-dialog article { width: min(640px, 100%); max-width: 640px; padding-bottom: 0.5rem; }
+    #emoji-dialog footer { margin-top: 0.5rem; padding-top: 0.5rem; }
+    .emoji-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.5rem; }
+    .emoji-tabs button {
+        width: auto; margin: 0; padding: 0.15rem 0.5rem; font-size: 0.8rem;
+        background: none; color: inherit; border: 1px solid var(--pico-muted-border-color); border-radius: 999px;
+    }
+    .emoji-tabs button.active { background: var(--pico-primary-background); color: var(--pico-primary-inverse); border-color: transparent; }
+    .emoji-grid {
+        display: grid; grid-template-columns: repeat(auto-fill, minmax(2.4rem, 1fr));
+        height: 50vh; overflow-y: auto; align-content: start;
+    }
+    .emoji-grid h6 { grid-column: 1 / -1; margin: 0.6rem 0 0.2rem; font-size: 0.8rem; color: var(--pico-muted-color); }
+    .emoji-grid button {
+        margin: 0; padding: 0.15rem 0; font-size: 1.5rem; line-height: 1.4;
+        background: none; border: none; border-radius: 4px;
+    }
+    .emoji-grid button:hover, .emoji-grid button:focus { background: var(--pico-muted-border-color); }
     .chat-picker input[type="search"] { margin-bottom: 0.3rem; }
     .checkbox-scroll {
         max-height: 250px;
@@ -91,6 +137,112 @@
 </style>
 
 <script>
+document.querySelectorAll('.emoji-picker').forEach(function(picker) {
+    var input = document.getElementById(picker.dataset.target);
+    picker.addEventListener('click', function(ev) {
+        var btn = ev.target.closest('button');
+        if (!btn || !input) return;
+        if (btn.classList.contains('emoji-browse')) { openEmojiBrowser(input, !!picker.dataset.replace); return; }
+        insertEmoji(input, btn.textContent, !!picker.dataset.replace);
+        input.focus();
+    });
+});
+
+function insertEmoji(input, e, replace) {
+    if (replace) { input.value = e; return; }
+    var start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? start;
+    input.value = input.value.slice(0, start) + e + input.value.slice(end);
+    input.selectionStart = input.selectionEnd = start + e.length;
+}
+
+var emojiBrowser = { input: null, replace: false, groups: null };
+
+function openEmojiBrowser(input, replace) {
+    var dlg = document.getElementById('emoji-dialog');
+    emojiBrowser.input = input;
+    emojiBrowser.replace = replace;
+    dlg.showModal();
+    var search = document.getElementById('emoji-search');
+    search.value = '';
+    search.focus();
+    if (emojiBrowser.groups) { renderEmojis(); return; }
+    fetch('{% url "dashboard:emoji_catalog" %}').then(function(r) { return r.json(); }).then(function(groups) {
+        emojiBrowser.groups = groups;
+        var tabs = document.getElementById('emoji-tabs');
+        groups.forEach(function(g, i) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = g[1][0][0] + ' ' + g[0];
+            b.onclick = function() {
+                document.getElementById('emoji-search').value = '';
+                renderEmojis();
+                var h = document.getElementById('emoji-group-' + i);
+                if (h) h.scrollIntoView({block: 'start'});
+            };
+            tabs.appendChild(b);
+        });
+        renderEmojis();
+    }).catch(function() {
+        document.getElementById('emoji-grid').innerHTML = '<small>Could not load emojis.</small>';
+    });
+}
+
+function renderEmojis() {
+    var grid = document.getElementById('emoji-grid');
+    var q = document.getElementById('emoji-search').value.trim().toLowerCase();
+    var frag = document.createDocumentFragment(), count = 0;
+    emojiBrowser.groups.forEach(function(g, i) {
+        var items = q ? g[1].filter(function(it) {
+            return it[1].indexOf(q) !== -1 || it[2].indexOf(q) !== -1 || it[0] === q;
+        }) : g[1];
+        if (!items.length) return;
+        var h = document.createElement('h6');
+        h.id = 'emoji-group-' + i;
+        h.textContent = g[0];
+        frag.appendChild(h);
+        items.forEach(function(it) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = it[0];
+            b.title = it[1] + (it[2] ? '  ' + it[2] : '');
+            b.dataset.name = it[1];
+            b.dataset.code = it[2];
+            frag.appendChild(b);
+            count++;
+        });
+    });
+    grid.innerHTML = '';
+    if (!count) grid.innerHTML = '<small>No emoji found.</small>';
+    grid.appendChild(frag);
+    grid.scrollTop = 0;
+}
+
+document.getElementById('emoji-search').addEventListener('input', function() {
+    if (emojiBrowser.groups) renderEmojis();
+});
+document.getElementById('emoji-search').addEventListener('keydown', function(ev) {
+    if (ev.key === 'Enter') {  // don't submit the job form; insert the first match instead
+        ev.preventDefault();
+        var first = document.querySelector('#emoji-grid button');
+        if (first) first.click();
+    }
+});
+document.getElementById('emoji-grid').addEventListener('mouseover', function(ev) {
+    var b = ev.target.closest('button');
+    if (b) document.getElementById('emoji-hint').textContent = b.textContent + '  ' + b.dataset.name + (b.dataset.code ? '  ·  ' + b.dataset.code : '');
+});
+document.getElementById('emoji-grid').addEventListener('click', function(ev) {
+    var b = ev.target.closest('button');
+    if (!b || !emojiBrowser.input) return;
+    insertEmoji(emojiBrowser.input, b.textContent, emojiBrowser.replace);
+    if (emojiBrowser.replace) {
+        document.getElementById('emoji-dialog').close();
+        emojiBrowser.input.focus();
+    } else {
+        document.getElementById('emoji-hint').textContent = 'Inserted ' + b.textContent + ' (click more, or close)';
+    }
+});
+
 function filterCheckboxes(input, containerId) {
     var query = input.value.toLowerCase();
     var container = document.getElementById(containerId);

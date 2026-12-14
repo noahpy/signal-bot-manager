@@ -37,6 +37,15 @@
         {% if job.job_type == "simple" %}
         <tr><td><strong>Message</strong></td><td><pre>{{ job.message_template }}</pre></td></tr>
         {% endif %}
+        {% if job.quote_trigger or job.react_emoji %}
+        <tr>
+            <td><strong>On trigger message</strong></td>
+            <td>
+                {% if job.quote_trigger %}<span class="badge badge-info">Reply to it</span> {% endif %}
+                {% if job.react_emoji %}React with {{ job.react_emoji }}{% endif %}
+            </td>
+        </tr>
+        {% endif %}
         <tr>
             <td><strong>Target Chats</strong></td>
             <td>

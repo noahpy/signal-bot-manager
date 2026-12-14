@@ -94,6 +94,7 @@ def _handle_notification(msg):
     text = None
     sender = None
     group_id = None
+    conversation = None  # the 1:1 chat the message is in (differs from sender for own messages)
     timestamp = envelope.get("timestamp")
 
     data_message = envelope.get("dataMessage")
@@ -101,6 +102,7 @@ def _handle_notification(msg):
         text = data_message["message"]
         sender = source
         group_id = (data_message.get("groupInfo") or {}).get("groupId")
+        conversation = source
         if data_message.get("timestamp"):
             timestamp = data_message["timestamp"]
 
@@ -113,6 +115,8 @@ def _handle_notification(msg):
                 sender = source
                 group_info = sent.get("groupInfo") or {}
                 group_id = group_info.get("groupId")
+                conversation = (sent.get("destinationNumber") or sent.get("destinationUuid")
+                                or sent.get("destination") or source)
                 if sent.get("timestamp"):
                     timestamp = sent["timestamp"]
 
@@ -123,10 +127,10 @@ def _handle_notification(msg):
     logger.info("Message: sender=%s group=%s length=%d", sender, group_id, len(text))
     if timestamp and time.time() - timestamp / 1000 > MAX_MESSAGE_AGE:
         return
-    _match_triggers(text, sender, group_id, timestamp)
+    _match_triggers(text, sender, group_id, timestamp, conversation)
 
 
-def _match_triggers(text, sender, group_id, timestamp=None):
+def _match_triggers(text, sender, group_id, timestamp=None, conversation=None):
     triggers = Trigger.objects.filter(
         trigger_type=Trigger.TriggerType.MESSAGE,
         enabled=True,
@@ -156,5 +160,6 @@ def _match_triggers(text, sender, group_id, timestamp=None):
                 "message": text,
                 "group": group_id,
                 "timestamp": timestamp,
+                "conversation": group_id or conversation or sender,
             },
         )

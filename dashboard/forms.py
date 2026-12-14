@@ -3,6 +3,7 @@ from pathlib import Path
 from django import forms
 from django.conf import settings
 
+from core import emojis
 from core.models import Chat, Job, Trigger
 
 
@@ -19,10 +20,11 @@ def _get_script_choices():
 class JobForm(forms.ModelForm):
     class Meta:
         model = Job
-        fields = ["name", "description", "job_type", "script_path", "message_template", "target_chats", "reply_to_trigger_chat", "config_json"]
+        fields = ["name", "description", "job_type", "script_path", "message_template", "target_chats", "reply_to_trigger_chat", "quote_trigger", "react_emoji", "config_json"]
         widgets = {
             "description": forms.Textarea(attrs={"rows": 2}),
-            "message_template": forms.Textarea(attrs={"rows": 3}),
+            "message_template": forms.Textarea(attrs={"rows": 3, "placeholder": "Hello :wave: (shortcodes like :tada: become emojis)"}),
+            "react_emoji": forms.TextInput(attrs={"placeholder": "👍 or :thumbs_up:"}),
             "target_chats": forms.CheckboxSelectMultiple,
             "config_json": forms.Textarea(attrs={"rows": 3, "placeholder": '{"key": "value"}'}),
         }
@@ -35,6 +37,12 @@ class JobForm(forms.ModelForm):
         self.fields["script_path"].required = False
         self.fields["message_template"].required = False
         self.fields["config_json"].required = False
+
+    def clean_react_emoji(self):
+        val = (self.cleaned_data.get("react_emoji") or "").strip()
+        if val and not emojis.single(val):
+            raise forms.ValidationError("Enter exactly one emoji, e.g. 👍 or :thumbs_up:.")
+        return val
 
     def clean_config_json(self):
         val = self.cleaned_data.get("config_json")

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from django.conf import settings
 from django.utils import timezone
 
+from core import emojis
 from core.alerts import send_alert
 from core.models import Chat, Job, JobExecution, Trigger
 from core.signal_client import SignalClient
@@ -52,6 +53,8 @@ def _run_job(job_id, trigger_id, trigger_context):
     job_logger.setLevel(logging.DEBUG)
 
     try:
+        if job.react_emoji:
+            _react_to_trigger(job, execution.trigger_context, job_logger)
         if job.job_type == Job.JobType.SIMPLE:
             _execute_simple(job, execution, job_logger)
         else:
@@ -77,6 +80,24 @@ def _run_job(job_id, trigger_id, trigger_context):
         job_logger.removeHandler(handler)
 
 
+def _chat_for(identifier, is_group):
+    try:
+        return Chat.objects.get(identifier=identifier)
+    except Chat.DoesNotExist:
+        chat_type = Chat.ChatType.GROUP if is_group else Chat.ChatType.CONTACT
+        return Chat.objects.create(identifier=identifier, chat_type=chat_type, name="")
+
+
+def _trigger_message(trigger_context):
+    """(chat the triggering message is in, its author, its timestamp), or None for non-message triggers."""
+    tc = trigger_context or {}
+    author, timestamp = tc.get("sender"), tc.get("timestamp")
+    key = tc.get("conversation") or tc.get("group") or author
+    if not (author and timestamp and key):
+        return None
+    return _chat_for(key, bool(tc.get("group"))), author, timestamp
+
+
 def _resolve_chats(job, trigger_context):
     chats = list(job.target_chats.all())
     if job.reply_to_trigger_chat and trigger_context:
@@ -84,22 +105,52 @@ def _resolve_chats(job, trigger_context):
         sender = trigger_context.get("sender")
         identifier = group_id or sender
         if identifier:
-            try:
-                trigger_chat = Chat.objects.get(identifier=identifier)
-            except Chat.DoesNotExist:
-                chat_type = Chat.ChatType.GROUP if group_id else Chat.ChatType.CONTACT
-                trigger_chat = Chat.objects.create(
-                    identifier=identifier, chat_type=chat_type, name=""
-                )
+            trigger_chat = _chat_for(identifier, bool(group_id))
             if trigger_chat not in chats:
                 chats.insert(0, trigger_chat)
     return chats
 
 
+def _react_to_trigger(job, trigger_context, job_logger):
+    """React to the triggering message; a failed reaction is logged but doesn't fail the job."""
+    target = _trigger_message(trigger_context)
+    if not target:
+        job_logger.info("No triggering message to react to")
+        return
+    emoji = emojis.single(job.react_emoji)
+    if not emoji:
+        job_logger.warning("React emoji %r is not a single emoji, skipping reaction", job.react_emoji)
+        return
+    chat, author, timestamp = target
+    client = SignalClient()
+    try:
+        if chat.chat_type == Chat.ChatType.GROUP:
+            client.send_group_reaction(chat.identifier, emoji, author, timestamp)
+        else:
+            client.send_reaction(chat.identifier, emoji, author, timestamp)
+        job_logger.info("Reacted with %s in %s", emoji, chat)
+    except Exception as e:
+        job_logger.warning("Reaction failed: %s", e)
+
+
 def _execute_simple(job, execution, job_logger):
     client = SignalClient()
-    message = job.message_template
+    message = emojis.render(job.message_template)
+    if not message.strip():
+        job_logger.info("No message text, nothing to send")
+        return
     chats = _resolve_chats(job, execution.trigger_context)
+    target = _trigger_message(execution.trigger_context) if job.quote_trigger else None
+    if target:
+        quote_chat, author, timestamp = target
+        chats = [c for c in chats if c != quote_chat]
+        if quote_chat.chat_type == Chat.ChatType.GROUP:
+            client.send_group_quote(quote_chat.identifier, message, timestamp, author)
+        else:
+            client.send_quote(quote_chat.identifier, message, timestamp, author)
+        job_logger.info("Replied to the trigger message in %s", quote_chat)
+    elif job.quote_trigger:
+        job_logger.info("No triggering message to reply to, sending normally")
     job_logger.info("Sending message to %d chat(s)", len(chats))
     for chat in chats:
         client.send_to_chat(chat, message)

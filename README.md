@@ -42,6 +42,9 @@ signal-cli listAccounts
 ### Simple Jobs
 Send a static message to one or more chats. Configure entirely in the dashboard — no code needed.
 
+The message may contain emojis, typed directly, picked from the buttons under the field, or as
+shortcodes like `:thumbs_up:`, `:tada:` or `:heart:` (converted when sent; unknown shortcodes stay as text).
+
 ### Script Jobs
 Run a Python script from the `scripts/` directory. Every script must define a `run(ctx)` entry point:
 
@@ -100,6 +103,14 @@ Uses standard cron expressions. The scheduler checks every 30 seconds.
 
 ### Message (incoming message pattern)
 Trigger when a received message matches a regex pattern. Optionally scope to specific chats.
+
+Two job options act on the triggering message:
+- **Reply to trigger message**: a simple job's message is sent as a reply (quote) to the triggering
+  message, in the chat it was sent in.
+- **React with emoji**: the bot reacts to the triggering message with this emoji (e.g. `👍` or
+  `:thumbs_up:`). Works for simple and script jobs; a simple job with an empty message only reacts.
+
+Both are ignored when the job runs from a cron or webhook trigger or "Run Now".
 
 ### Webhook (HTTP POST)
 Each webhook trigger gets a unique token. Fire it with:

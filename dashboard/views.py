@@ -2,6 +2,7 @@ from django.contrib import messages
 import base64
 import io
 import threading
+from pathlib import Path
 
 import qrcode
 from django.http import HttpResponse
@@ -43,6 +44,20 @@ def job_detail(request, pk):
     })
 
 
+# Quick-pick buttons on the job form; any other emoji can be typed or given as :shortcode:.
+EMOJI_CHOICES = "👍 👎 ❤️ 😂 😮 😢 🙏 🎉 ✅ ❌ 👀 🔥 💪 👋 🤖 ⏰ 📅 🧹 🗑️ ☕ 🍰 🚀".split()
+
+
+_EMOJI_CATALOG = Path(__file__).with_name("emoji_catalog.json")
+
+
+def emoji_catalog(request):
+    """All emojis grouped by category, for the job form's emoji browser (built by tools/gen_emoji_catalog.py)."""
+    resp = HttpResponse(_EMOJI_CATALOG.read_bytes(), content_type="application/json; charset=utf-8")
+    resp["Cache-Control"] = "private, max-age=86400"
+    return resp
+
+
 def job_create(request):
     if request.method == "POST":
         form = JobForm(request.POST)
@@ -59,6 +74,7 @@ def job_create(request):
         "form": form,
         "formset": formset,
         "title": "Create Job",
+        "emoji_choices": EMOJI_CHOICES,
     })
 
 
@@ -78,6 +94,7 @@ def job_edit(request, pk):
         "form": form,
         "formset": formset,
         "title": f"Edit: {job.name}",
+        "emoji_choices": EMOJI_CHOICES,
     })
 
 

@@ -45,6 +45,20 @@ class Job(models.Model):
         default=False,
         help_text="Send to the chat that triggered the job instead of (or in addition to) the target chats.",
     )
+    quote_trigger = models.BooleanField(
+        "Reply to trigger message",
+        default=False,
+        help_text="Message triggers only: answer as a reply (quote) to the message that "
+                  "triggered the job, in that chat. Simple jobs only; scripts can use utils.reply().",
+    )
+    react_emoji = models.CharField(
+        "React with emoji",
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="Message triggers only: react to the triggering message with this emoji, "
+                  "e.g. 👍 or :thumbs_up:. Leave empty for no reaction.",
+    )
     config_json = models.JSONField(default=dict, blank=True)
     # Set for jobs owned by an external system (e.g. "reminder-generator") via the API.
     managed_by = models.CharField(max_length=50, blank=True, default="")

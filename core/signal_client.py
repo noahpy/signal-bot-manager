@@ -163,6 +163,22 @@ class SignalClient:
             targetTimestamp=target_timestamp,
         )
 
+    def send_reaction(self, recipient, emoji, target_author, target_timestamp):
+        return self._call("sendReaction", timeout=30,
+            recipient=[recipient],
+            emoji=emoji,
+            targetAuthor=target_author,
+            targetTimestamp=target_timestamp,
+        )
+
+    def send_group_reaction(self, group_id, emoji, target_author, target_timestamp):
+        return self._call("sendReaction", timeout=30,
+            groupId=group_id,
+            emoji=emoji,
+            targetAuthor=target_author,
+            targetTimestamp=target_timestamp,
+        )
+
     def send_quote(self, recipient, message, quote_timestamp, quote_author, attachments=None):
         params = {
             "recipient": [recipient],
