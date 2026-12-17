@@ -116,3 +116,35 @@ class EmojiCatalogTests(TestCase):
         self.assertEqual(flat["👍"], ":thumbsup:")
         self.assertGreater(len(flat), 1500)
         self.assertContains(self.client.get("/jobs/new/"), "emoji-dialog")
+
+
+class DmWelcomeTests(TestCase):
+    def setUp(self):
+        from core.models import SignalAccount
+        SignalAccount.objects.create(phone_number="+49bot", linked=True)
+        self.job = Job.objects.create(name="Welcome", job_type="script", script_path="dm_welcome.py",
+                                      config_json={"message": "Servus :wave:"})
+        patcher = mock.patch("core.executor.SignalClient")
+        self.client = patcher.start().return_value
+        self.addCleanup(patcher.stop)
+
+    def dm(self, sender, group=None, conversation=None):
+        executor.execute_job_sync(self.job.id, trigger_context={
+            "sender": sender, "group": group, "timestamp": 1,
+            "conversation": group or conversation or sender})
+
+    def test_only_once_per_person_and_only_dms(self):
+        self.dm("+49111")
+        self.dm("+49111")
+        self.dm("+49222", group="g1")       # group message
+        self.dm("+49bot")                    # own message
+        self.dm("+49bot", conversation="+49333")  # own message from a linked device
+        self.client.send.assert_called_once_with("+49111", "Servus 👋")
+        self.assertEqual(self.job.executions.filter(status="success").count(), 5)
+
+    def test_failed_send_is_retried_next_time(self):
+        self.client.send.side_effect = [RuntimeError("down"), None]
+        self.dm("+49111")
+        self.dm("+49111")
+        self.assertEqual(self.client.send.call_count, 2)
+        self.assertEqual(self.job.executions.filter(status="failed").count(), 1)

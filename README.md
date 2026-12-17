@@ -112,6 +112,10 @@ Two job options act on the triggering message:
 
 Both are ignored when the job runs from a cron or webhook trigger or "Run Now".
 
+**Welcome message for direct messages:** a script job with `scripts/dm_welcome.py`, a message
+trigger with pattern `.` and no listen chats, and config `{"message": "..."}` answers each person's
+first direct message to the bot once (groups and the bot's own messages are ignored).
+
 ### Webhook (HTTP POST)
 Each webhook trigger gets a unique token. Fire it with:
 ```bash
