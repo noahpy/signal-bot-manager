@@ -148,3 +148,24 @@ class DmWelcomeTests(TestCase):
         self.dm("+49111")
         self.assertEqual(self.client.send.call_count, 2)
         self.assertEqual(self.job.executions.filter(status="failed").count(), 1)
+
+
+class DmWelcomeKeywordTests(DmWelcomeTests):
+    def setUp(self):
+        super().setUp()
+        self.job.config_json["keywords"] = ["wie"]
+        self.job.save()
+
+    def say(self, text, group=None):
+        executor.execute_job_sync(self.job.id, trigger_context={
+            "sender": "+49111", "group": group, "timestamp": 1, "message": text,
+            "conversation": group or "+49111"})
+
+    def test_keyword_resends_case_insensitive_standalone_only(self):
+        self.say("hallo")                     # first DM: welcome
+        self.say("hallo nochmal")             # already welcomed: nothing
+        self.say("Wie funktioniert das?")     # keyword: again
+        self.say("WIE")                       # keyword: again
+        self.say("wieso? sowie, wiener")      # not stand-alone: nothing
+        self.say("wie", group="g1")           # groups: never
+        self.assertEqual(self.client.send.call_count, 3)
